@@ -1,4 +1,4 @@
-name: Build Scan Nota PrilyToys v2.8
+name: Build Scan Nota PrilyToys v2.9
 
 on:
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP="Scan_Nota_PrilyToys_v2.8_OCR_Fix_Source_Android.zip"
+          ZIP="Scan_Nota_PrilyToys_v2.9_Source_Android.zip"
           if [ ! -f "$ZIP" ]; then
             echo "Source ZIP tidak ditemukan di root repository: $ZIP"
             find . -maxdepth 3 -type f -print
@@ -86,7 +86,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Scan-Nota-PrilyToys-v2.8-debug-apk
+          name: Scan-Nota-PrilyToys-v2.9-debug-apk
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
