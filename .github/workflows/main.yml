@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP="Scan_Nota_PrilyToys_v2.8_Source_Android.zip"
+          ZIP="Scan_Nota_PrilyToys_v2.8_OCR_Fix_Source_Android.zip"
           if [ ! -f "$ZIP" ]; then
             echo "Source ZIP tidak ditemukan di root repository: $ZIP"
             find . -maxdepth 3 -type f -print
