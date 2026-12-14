@@ -3,17 +3,22 @@ name: Build Scan Nota PrilyToys v3.2
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    paths:
+      - '**.zip'
+      - '.github/workflows/main.yml'
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Java 17
@@ -22,49 +27,71 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Locate or extract Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJECT_DIR=""
 
-      # GitHub's Ubuntu runner already provides Android command-line tools.
-      # Do not install the obsolete SDK package named "tools".
-      - name: Configure Android SDK and accept licenses
+          # First accept a Gradle project already checked out at repository root.
+          if [[ -f settings.gradle || -f settings.gradle.kts ]]; then
+            PROJECT_DIR="$GITHUB_WORKSPACE"
+          else
+            mkdir -p "$RUNNER_TEMP/scan-nota-source"
+            # Find a ZIP containing the Android source. Prefer the named source archive,
+            # but also support the GitHub Ready bundle used in this repository.
+            while IFS= read -r -d '' archive; do
+              dest="$RUNNER_TEMP/scan-nota-source/$(basename "$archive" .zip)"
+              mkdir -p "$dest"
+              if unzip -oq "$archive" -d "$dest"; then
+                candidate="$(find "$dest" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+                if [[ -n "$candidate" ]]; then
+                  PROJECT_DIR="$(dirname "$candidate")"
+                  break
+                fi
+              fi
+            done < <(find "$GITHUB_WORKSPACE" -maxdepth 3 -type f -iname '*.zip' -print0)
+          fi
+
+          if [[ -z "$PROJECT_DIR" ]]; then
+            echo 'ERROR: Tidak menemukan settings.gradle atau settings.gradle.kts, baik di repository maupun di dalam ZIP.'
+            echo 'Pastikan ZIP source/GitHub Ready v3.2 sudah diunggah ke repository.'
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project found at: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+
+      - name: Configure Android SDK
         shell: bash
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -perm -111 | sort | tail -n 1)"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           fi
-          if [ -z "${SDKMANAGER:-}" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "sdkmanager tidak ditemukan di $ANDROID_HOME/cmdline-tools" >&2
+          if [[ -z "${SDKMANAGER:-}" || ! -x "$SDKMANAGER" ]]; then
+            echo 'ERROR: sdkmanager tidak ditemukan pada runner.'
             exit 1
           fi
-          # sdkmanager closes stdin after accepting licenses; yes may then exit
-          # with SIGPIPE (141). Do not let pipefail abort the workflow for that.
-          set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
-          set -o pipefail
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
+            "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Verify Android SDK
+      - name: Build debug APK
         shell: bash
         run: |
           set -euo pipefail
-          test -d "$ANDROID_HOME/platforms/android-35"
-          test -d "$ANDROID_HOME/build-tools/35.0.0"
-          adb version
-
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+          cd "$PROJECT_DIR"
+          gradle --version
+          gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Scan-Nota-PrilyToys-v3.2-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
